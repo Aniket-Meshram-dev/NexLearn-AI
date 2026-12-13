@@ -199,6 +199,7 @@ https://github.com/user-attachments/assets/bdeef27f-4f4d-4823-b646-1ef29ecb537e
 <details open>
 <summary><b>Click to expand full navigation</b></summary>
 
+- [📘 Engineering Documentation](#-engineering-documentation)
 - [💡 Why I Built NexLearn AI](#-why-i-built-nexlearn-ai)
 - [✨ Key Features](#-key-features)
 - [🏗️ System Architecture](#️-system-architecture)
@@ -220,6 +221,21 @@ https://github.com/user-attachments/assets/bdeef27f-4f4d-4823-b646-1ef29ecb537e
 - [📄 License](#-license)
 
 </details>
+
+---
+
+## 📘 Engineering Documentation
+
+In-depth architectural, database, API, security, and testing documentation is maintained in [`docs/`](./docs):
+
+| Document | Focus | Link |
+|---|---|---|
+| **Product Requirements (PRD)** | User personas, functional & NFR specs, v1 scope boundaries, product trade-offs | [docs/PRD.md](./docs/PRD.md) |
+| **System Architecture (HLD & LLD)** | End-to-end architecture, 3-tier AI cascade, SM-2, mindmap, sequence diagrams | [docs/ARCHITECTURE.md](./docs/ARCHITECTURE.md) |
+| **Database & Schema (ERD)** | Full Mermaid ERD, Prisma models, indexes, cascades, query patterns | [docs/DATABASE.md](./docs/DATABASE.md) |
+| **REST API Reference** | Complete 37-route inventory with auth, rate limits, payloads, status codes | [docs/API.md](./docs/API.md) |
+| **Security & Threat Model** | NextAuth JWT/2FA, middleware, Upstash rate limiting, OWASP controls | [docs/SECURITY.md](./docs/SECURITY.md) |
+| **Testing & Verification** | Resilience harness, Playwright scripts, critical test matrix, CI gaps | [docs/TESTING.md](./docs/TESTING.md) |
 
 ---
 
