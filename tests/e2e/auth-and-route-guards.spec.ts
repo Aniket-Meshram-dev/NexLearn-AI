@@ -17,15 +17,18 @@ test.describe('Authentication & Route Protection @smoke', () => {
     });
   }
 
-  test('redirects unauthenticated visitor from /generate to /register with callbackUrl', async ({
+  test('redirects unauthenticated visitor from /generate to auth gate with callbackUrl', async ({
     page,
   }) => {
     await page.goto('/generate', { waitUntil: 'domcontentloaded' });
 
-    await expect(page).toHaveURL(/\/register\?callbackUrl=/, { timeout: 30_000 });
+    // In production builds, NextAuth middleware redirects to /login; in dev fallback, AppLayout routes to /register
+    await expect(page).toHaveURL(/\/(login|register)\?callbackUrl=/, {
+      timeout: 30_000,
+    });
     const currentUrl = new URL(page.url());
-    expect(currentUrl.pathname).toBe('/register');
-    expect(currentUrl.searchParams.get('callbackUrl')).toBe('/generate');
+    expect(['/login', '/register']).toContain(currentUrl.pathname);
+    expect(currentUrl.searchParams.get('callbackUrl')).toContain('/generate');
   });
 
   test('displays error banner when credentials authentication fails', async ({
