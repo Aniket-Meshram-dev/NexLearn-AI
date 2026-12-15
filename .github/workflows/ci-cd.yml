@@ -1,0 +1,178 @@
+name: CI/CD Quality Gate & Playwright E2E
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+  schedule:
+    # Nightly regression run at 02:00 UTC
+    - cron: '0 2 * * *'
+  workflow_dispatch:
+    inputs:
+      target_url:
+        description: 'Optional external URL to test (leave blank to build & test locally in CI)'
+        required: false
+        default: ''
+      browser:
+        description: 'Browser project to run'
+        required: false
+        default: 'chromium'
+        type: choice
+        options:
+          - chromium
+          - firefox
+          - all
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  static-and-resilience:
+    name: 1. Static Checks & AI Resilience Harness
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: 'npm'
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Generate Prisma client
+        run: npx prisma generate
+
+      - name: TypeScript type-check
+        run: npm run type-check
+
+      - name: ESLint check (Playwright QA suite)
+        run: npx eslint playwright.config.ts tests/
+
+      - name: ESLint audit (App source — non-blocking)
+        continue-on-error: true
+        run: npm run lint
+
+      - name: Run AI failover & resilience verification (14 assertions)
+        run: npm run test:resilience
+
+  playwright-e2e:
+    name: 2. Playwright E2E (${{ matrix.browser }})
+    needs: static-and-resilience
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        browser:
+          - chromium
+          - firefox
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: 'npm'
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Generate Prisma client
+        run: npx prisma generate
+
+      - name: Build Next.js production bundle
+        if: ${{ github.event.inputs.target_url == '' }}
+        env:
+          DATABASE_URL: ${{ secrets.DATABASE_URL || 'postgresql://ci:ci@localhost:5432/nexlearn_ci' }}
+          DIRECT_DATABASE_URL: ${{ secrets.DIRECT_DATABASE_URL || 'postgresql://ci:ci@localhost:5432/nexlearn_ci' }}
+          NEXTAUTH_SECRET: ${{ secrets.NEXTAUTH_SECRET || 'ci-pipeline-placeholder-nextauth-secret-32chars' }}
+          NEXTAUTH_URL: http://localhost:3000
+        run: npm run build
+
+      - name: Install Playwright browser (${{ matrix.browser }})
+        run: npx playwright install --with-deps ${{ matrix.browser }}
+
+      - name: Run Playwright E2E & API contract suite
+        if: ${{ github.event.inputs.browser == '' || github.event.inputs.browser == 'all' || github.event.inputs.browser == matrix.browser }}
+        env:
+          BASE_URL: ${{ github.event.inputs.target_url || 'http://localhost:3000' }}
+          DATABASE_URL: ${{ secrets.DATABASE_URL || 'postgresql://ci:ci@localhost:5432/nexlearn_ci' }}
+          NEXTAUTH_SECRET: ${{ secrets.NEXTAUTH_SECRET || 'ci-pipeline-placeholder-nextauth-secret-32chars' }}
+          NEXTAUTH_URL: ${{ github.event.inputs.target_url || 'http://localhost:3000' }}
+          TEST_USER_EMAIL: ${{ secrets.TEST_USER_EMAIL }}
+          TEST_USER_PASSWORD: ${{ secrets.TEST_USER_PASSWORD }}
+        run: npx playwright test --project=${{ matrix.browser }}
+
+      - name: Upload Playwright HTML Report & Traces
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: playwright-report-${{ matrix.browser }}
+          path: |
+            playwright-report/
+            test-results/
+          retention-days: 14
+          if-no-files-found: ignore
+
+  cd-live-smoke-gate:
+    name: 3. CD Post-Deploy Smoke Gate
+    needs: playwright-e2e
+    if: >-
+      always() &&
+      needs.playwright-e2e.result == 'success' &&
+      (github.event_name == 'push' || github.event_name == 'schedule' || github.event.inputs.target_url != '')
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: 'npm'
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Install Chromium for post-deploy smoke
+        run: npx playwright install --with-deps chromium
+
+      - name: Run smoke & API checks against deployed URL
+        env:
+          BASE_URL: ${{ github.event.inputs.target_url || vars.PRODUCTION_URL || 'https://nexlearn-ai-tan.vercel.app' }}
+          TEST_USER_EMAIL: ${{ secrets.TEST_USER_EMAIL }}
+          TEST_USER_PASSWORD: ${{ secrets.TEST_USER_PASSWORD }}
+        run: npx playwright test --project=chromium --grep "@smoke|@api"
+
+      - name: Publish CD Verification Summary
+        if: always()
+        run: |
+          {
+            echo "### NexLearn AI — CI/CD Verification Summary"
+            echo "- **Target URL**: ${{ github.event.inputs.target_url || vars.PRODUCTION_URL || 'https://nexlearn-ai-tan.vercel.app' }}"
+            echo "- **Static & AI Resilience Gate**: Passed"
+            echo "- **Cross-Browser Playwright E2E (Chromium + Firefox)**: Passed"
+            echo "- **Post-Deploy Smoke Gate**: Completed"
+          } >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Upload Live Smoke Report
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: cd-live-smoke-report
+          path: |
+            playwright-report/
+            test-results/
+          retention-days: 14
+          if-no-files-found: ignore

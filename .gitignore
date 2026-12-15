@@ -12,6 +12,9 @@ node_modules/
 # Testing & Coverage
 coverage/
 **/coverage/
+playwright-report/
+test-results/
+blob-report/
 
 # Next.js build outputs
 .next/
